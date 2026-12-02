@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { AlertTriangle, Loader2, RefreshCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -39,6 +40,7 @@ export function SiteAuditLaunchControl({
 }) {
   const [isRunning, setIsRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isLimitError, setIsLimitError] = useState(false);
   const [customDomain, setCustomDomain] = useState("");
   const [customSitemap, setCustomSitemap] = useState("");
   const [customMaxPages, setCustomMaxPages] = useState(String(DEFAULT_MAX_PAGES));
@@ -49,6 +51,7 @@ export function SiteAuditLaunchControl({
 
     setIsRunning(true);
     setError(null);
+    setIsLimitError(false);
 
     try {
       const res = await fetch(`/api/projects/${project.id}/site-audit`, {
@@ -62,7 +65,16 @@ export function SiteAuditLaunchControl({
       });
 
       if (!res.ok) {
-        throw new Error("Failed to start audit");
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 402 || data.error === "usage_limit_exceeded") {
+          setIsLimitError(true);
+          throw new Error(
+            data.limit === 0
+              ? "Site audits are not included in your current plan."
+              : `Monthly site audit limit reached (${data.used ?? 0}/${data.limit ?? 0}).`,
+          );
+        }
+        throw new Error(data.error ?? "Failed to start audit");
       }
 
       const { auditId } = await res.json();
@@ -136,8 +148,15 @@ export function SiteAuditLaunchControl({
       {error ? (
         <Alert variant="destructive">
           <AlertTriangle className="size-4" />
-          <AlertTitle>Audit failed</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertTitle>{isLimitError ? "Plan limit reached" : "Audit failed"}</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>{error}</span>
+            {isLimitError ? (
+              <Link href="/pricing" className="font-medium underline underline-offset-4">
+                Upgrade plan &rarr;
+              </Link>
+            ) : null}
+          </AlertDescription>
         </Alert>
       ) : null}
     </div>

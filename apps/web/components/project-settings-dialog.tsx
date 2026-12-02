@@ -41,6 +41,9 @@ export function ProjectSettingsDialog({
 }) {
   const router = useRouter();
   const [project, setProject] = useState<ProjectDetails | null>(null);
+  const [nameInput, setNameInput] = useState("");
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [renameMessage, setRenameMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
@@ -56,19 +59,51 @@ export function ProjectSettingsDialog({
       setConfirmingDelete(false);
       setConfirmText("");
       setDeleteError(null);
+      setRenameMessage(null);
       return;
     }
     setIsLoading(true);
     setError(null);
+    setRenameMessage(null);
     fetch(`/api/projects/${projectId}`)
       .then((res) => {
         if (!res.ok) throw new Error("Couldn't load project details.");
         return res.json();
       })
-      .then((data) => setProject(data.project))
+      .then((data) => {
+        setProject(data.project);
+        setNameInput(data.project?.name ?? "");
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load project details."))
       .finally(() => setIsLoading(false));
   }, [open, projectId]);
+
+  async function handleRename(e: React.FormEvent) {
+    e.preventDefault();
+    if (!project) return;
+    const trimmed = nameInput.trim();
+    if (!trimmed || trimmed === project.name) return;
+    setIsRenaming(true);
+    setError(null);
+    setRenameMessage(null);
+    try {
+      const res = await fetch(`/api/projects/${projectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Couldn't rename this project.");
+      setProject(data.project);
+      setNameInput(data.project.name);
+      setRenameMessage("Project renamed.");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't rename this project.");
+    } finally {
+      setIsRenaming(false);
+    }
+  }
 
   async function handleArchive() {
     setIsArchiving(true);
@@ -133,9 +168,31 @@ export function ProjectSettingsDialog({
           </Alert>
         ) : project ? (
           <div className="flex flex-col gap-4">
+            <form onSubmit={handleRename} className="flex flex-col gap-1.5">
+              <Label htmlFor="project-rename-input">Project name</Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="project-rename-input"
+                  value={nameInput}
+                  onChange={(e) => {
+                    setNameInput(e.target.value);
+                    setRenameMessage(null);
+                  }}
+                  maxLength={100}
+                  required
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isRenaming || !nameInput.trim() || nameInput.trim() === project.name}
+                >
+                  {isRenaming ? <Loader2 className="size-3.5 animate-spin" /> : "Save"}
+                </Button>
+              </div>
+              {renameMessage ? <p className="text-xs text-emerald-500">{renameMessage}</p> : null}
+            </form>
+
             <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-              <span className="text-muted-foreground">Name</span>
-              <span className="font-medium">{project.name}</span>
               <span className="text-muted-foreground">Domain</span>
               <span className="font-medium">{project.domain}</span>
               <span className="text-muted-foreground">Target location</span>

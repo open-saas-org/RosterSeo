@@ -4,6 +4,8 @@ export type SocialPlatformDefView = {
   logo: string;
   authType: "app_password" | "oauth";
   oauthCapable: boolean;
+  comingSoon?: boolean;
+  oneClick?: boolean;
   requiresInstanceUrl: boolean;
   requiresMedia: boolean;
   charLimit?: number;
