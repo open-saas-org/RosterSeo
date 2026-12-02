@@ -16,12 +16,10 @@ export const GET = withAuth<RouteParams>(async (_req: NextRequest, ctx, session)
   return NextResponse.json({ project });
 });
 
-// PATCH /api/projects/:projectId - body: { archivedAt: string | null }.
-// The only supported update here is archive ("delete but keep the data" -
-// set to now) / restore (set back to null). Every real row this project
-// owns (rank tracking, page analyzer reports, site audits, AI visibility
-// data, etc.) stays untouched either way - see app-schema.ts's comment on
-// `projects.archivedAt`.
+// PATCH /api/projects/:projectId - body: { name?: string, archivedAt?: string | null }.
+// Supports renaming the project (`name`) and archiving/restoring (`archivedAt`).
+// Every real row this project owns (rank tracking, page analyzer reports,
+// site audits, AI visibility data, etc.) stays untouched either way.
 export const PATCH = withAuth<RouteParams>(async (req: NextRequest, ctx, session) => {
   const { projectId } = await ctx.params;
   const project = await requireProjectAccess(projectId, session.user.id);
@@ -30,14 +28,34 @@ export const PATCH = withAuth<RouteParams>(async (req: NextRequest, ctx, session
   }
 
   const body = await req.json().catch(() => null);
-  if (!body || !("archivedAt" in body) || (body.archivedAt !== null && typeof body.archivedAt !== "string")) {
-    return NextResponse.json({ error: "'archivedAt' must be null or an ISO date string" }, { status: 400 });
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  const updates: { name?: string; archivedAt?: Date | null } = {};
+
+  if ("name" in body) {
+    if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 100) {
+      return NextResponse.json({ error: "'name' must be a non-empty string (max 100 characters)" }, { status: 400 });
+    }
+    updates.name = body.name.trim();
+  }
+
+  if ("archivedAt" in body) {
+    if (body.archivedAt !== null && typeof body.archivedAt !== "string") {
+      return NextResponse.json({ error: "'archivedAt' must be null or an ISO date string" }, { status: 400 });
+    }
+    updates.archivedAt = body.archivedAt ? new Date(body.archivedAt) : null;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return NextResponse.json({ error: "Provide 'name' or 'archivedAt' to update" }, { status: 400 });
   }
 
   const [updated] = await withUserContext(session.user.id, (tx) =>
     tx
       .update(projects)
-      .set({ archivedAt: body.archivedAt ? new Date(body.archivedAt) : null })
+      .set(updates)
       .where(eq(projects.id, projectId))
       .returning(),
   );

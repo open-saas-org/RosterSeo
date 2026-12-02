@@ -60,7 +60,11 @@ export function AppSidebar({
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <ProjectSwitcher projects={projects} archivedProjects={archivedProjects} />
+        <ProjectSwitcher
+          projects={projects}
+          archivedProjects={archivedProjects}
+          activeProjectId={activeProjectId}
+        />
         <SidebarModeTabs />
       </SidebarHeader>
       <SidebarContent>
