@@ -173,6 +173,65 @@ interface DataForSeoSerpItem {
   title?: string;
 }
 
+/** Resolves DataForSEO's `google.com/goto?url=...` redirect wrappers to the real destination URL and domain. */
+export async function unwrapGoogleGotoUrl(
+  rawUrl: string,
+  fallbackDomain: string,
+): Promise<{ url: string; domain: string }> {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if ((host !== "google.com" && host !== "www.google.com") || parsed.pathname !== "/goto") {
+      return { url: rawUrl, domain: fallbackDomain };
+    }
+
+    const target = `https://www.google.com${parsed.pathname}${parsed.search}`;
+    for (const method of ["HEAD", "GET"] as const) {
+      const res = await fetch(target, {
+        method,
+        redirect: "manual",
+        signal: AbortSignal.timeout(4000),
+      });
+      const location = res.headers.get("location");
+      if (res.status >= 300 && res.status < 400 && location) {
+        const resolved = new URL(location, target);
+        const resolvedHost = resolved.hostname.toLowerCase();
+        if (
+          (resolved.protocol === "http:" || resolved.protocol === "https:") &&
+          resolvedHost !== "google.com" &&
+          resolvedHost !== "www.google.com"
+        ) {
+          return {
+            url: resolved.toString(),
+            domain: resolvedHost.replace(/^www\./, ""),
+          };
+        }
+      }
+    }
+  } catch {
+    // Fall back safely to the raw URL and domain on network/timeout/parse errors.
+  }
+  return { url: rawUrl, domain: fallbackDomain };
+}
+
+async function mapOrganicSerpResults(items: DataForSeoSerpItem[]): Promise<SerpResult[]> {
+  const organic = items
+    .filter((item) => item.type === "organic" && item.url && item.domain && (item.rank_absolute != null || item.rank_group != null))
+    .slice(0, 10);
+
+  return Promise.all(
+    organic.map(async (item) => {
+      const unwrapped = await unwrapGoogleGotoUrl(item.url!, item.domain!);
+      return {
+        position: item.rank_absolute ?? item.rank_group!,
+        domain: unwrapped.domain,
+        url: unwrapped.url,
+        title: item.title ?? "",
+      };
+    }),
+  );
+}
+
 async function getSerpResultsReal(keyword: string, location: string): Promise<SerpResult[]> {
   const locationCode = await resolveLocationCode(location);
   const result = await dataForSeoPost<{ items?: DataForSeoSerpItem[] }[]>(
@@ -181,18 +240,7 @@ async function getSerpResultsReal(keyword: string, location: string): Promise<Se
   );
 
   const items = result?.[0]?.items ?? [];
-  // Same field-presence check as checkKeywordRankingReal above (see its
-  // comment) - a real rank is never 0, so a missing rank_absolute/
-  // rank_group is dropped rather than fabricated as position 0.
-  return items
-    .filter((item) => item.type === "organic" && item.url && item.domain && (item.rank_absolute != null || item.rank_group != null))
-    .slice(0, 10)
-    .map((item) => ({
-      position: item.rank_absolute ?? item.rank_group!,
-      domain: item.domain!,
-      url: item.url!,
-      title: item.title ?? "",
-    }));
+  return mapOrganicSerpResults(items);
 }
 
 // DataForSEO's real serp/google/organic/live/advanced type values that
@@ -230,21 +278,7 @@ async function checkKeywordRankingReal(
   ]);
 
   const items = result?.[0]?.items ?? [];
-  const organicResults = items
-    // Position field-presence check kept separate from the type/url/domain
-    // filter above it on purpose: a real rank is never 0 (positions start
-    // at 1), so if DataForSEO ever renamed rank_absolute/rank_group while
-    // leaving type/url/domain intact, `?? 0` would fabricate a fake
-    // "position 0" for every organic result. Dropping the item instead
-    // means a rename here shows up as fewer (or zero) organic results.
-    .filter((item) => item.type === "organic" && item.url && item.domain && (item.rank_absolute != null || item.rank_group != null))
-    .slice(0, 10)
-    .map((item) => ({
-      position: item.rank_absolute ?? item.rank_group!,
-      domain: item.domain!,
-      url: item.url!,
-      title: item.title ?? "",
-    }));
+  const organicResults = await mapOrganicSerpResults(items);
 
   const serpFeatures = [...new Set(items.map((item) => SERP_FEATURE_LABELS[item.type]).filter((label): label is string => Boolean(label)))];
 

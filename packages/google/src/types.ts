@@ -6,11 +6,17 @@
 // separately-registered redirect URI for one more service.
 export type GoogleService = "gsc" | "ga4" | "gbp" | "merchant" | "gmail";
 
+export type GoogleSuiteService = "gsc" | "ga4" | "gbp" | "merchant";
+
+export type GoogleConnectTarget = GoogleService | "all";
+
 export interface GoogleTokens {
   accessToken: string;
   refreshToken: string;
   /** Absolute expiry time for the access token. */
   expiresAt: Date;
+  /** OAuth scopes granted by Google in the token exchange response. */
+  grantedScopes?: string[];
 }
 
 export interface SearchConsoleRow {

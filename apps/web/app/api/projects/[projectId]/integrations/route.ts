@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { googleConnections, projects, withUserContext } from "@rosterseo/db";
-import { isGoogleOAuthConfigured } from "@rosterseo/google";
+import { GOOGLE_SUITE_SERVICES, isGoogleOAuthConfigured } from "@rosterseo/google";
 import { withAuth, requireProjectAccess } from "@/lib/api-utils";
 import { toConnectionStatus } from "@/lib/google-connection-status";
 
@@ -107,11 +107,28 @@ export const DELETE = withAuth<RouteParams>(async (req, ctx, session) => {
   }
 
   const service = new URL(req.url).searchParams.get("service");
-  if (service !== "gsc" && service !== "ga4" && service !== "gbp" && service !== "merchant") {
-    return NextResponse.json({ error: "service query param must be 'gsc', 'ga4', 'gbp', or 'merchant'" }, { status: 400 });
+  if (service !== "all" && service !== "gsc" && service !== "ga4" && service !== "gbp" && service !== "merchant") {
+    return NextResponse.json({ error: "service query param must be 'all', 'gsc', 'ga4', 'gbp', or 'merchant'" }, { status: 400 });
   }
 
   await withUserContext(session.user.id, async (tx) => {
+    if (service === "all") {
+      await tx
+        .delete(googleConnections)
+        .where(
+          and(
+            eq(googleConnections.organizationId, project.organizationId),
+            inArray(googleConnections.service, [...GOOGLE_SUITE_SERVICES]),
+          ),
+        );
+
+      await tx
+        .update(projects)
+        .set({ gscPropertyId: null, ga4PropertyId: null, merchantAccountId: null })
+        .where(eq(projects.organizationId, project.organizationId));
+      return;
+    }
+
     await tx
       .delete(googleConnections)
       .where(and(eq(googleConnections.organizationId, project.organizationId), eq(googleConnections.service, service)));

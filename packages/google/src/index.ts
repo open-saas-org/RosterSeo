@@ -11,6 +11,9 @@ export {
   GoogleReauthRequiredError,
   encodeState,
   decodeState,
+  GOOGLE_SUITE_SERVICES,
+  GOOGLE_SUITE_SCOPES,
+  resolveGrantedSuiteServices,
 } from "./client";
 export type { GoogleOAuthState } from "./client";
 export { getSearchConsolePerformance, getSearchConsoleQueryPageBreakdown, getSearchConsolePageMetrics } from "./data";
@@ -41,6 +44,8 @@ export { getGmailAddress } from "./gmail-oauth";
 export { sendGmail } from "./gmail-send";
 export type {
   GoogleService,
+  GoogleSuiteService,
+  GoogleConnectTarget,
   GoogleTokens,
   SearchConsoleRow,
   GA4OrganicTrendRow,

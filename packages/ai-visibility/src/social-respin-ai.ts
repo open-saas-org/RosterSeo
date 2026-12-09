@@ -36,7 +36,7 @@ Return a JSON object with exactly one key:
 Respond with ONLY a JSON object matching this shape, no markdown fences, no commentary.`;
 }
 
-const DEFAULT_MODEL = "google/gemini-2.5-flash";
+const DEFAULT_MODEL = "google/gemini-3.5-flash";
 const MAX_ATTEMPTS = 3;
 
 export type SocialRespinOutcome =

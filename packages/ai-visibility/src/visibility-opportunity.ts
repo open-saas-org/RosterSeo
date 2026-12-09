@@ -151,7 +151,7 @@ Respond with ONLY a JSON object matching the required schema.`;
 // OpenRouter first specifically so this feature defaults to a real Gemini
 // model (see DEFAULT_OPPORTUNITIES_MODEL) rather than needing a separate
 // OpenAI/Anthropic key - overridable per-deployment via env.
-const DEFAULT_OPPORTUNITIES_MODEL = "google/gemini-2.5-flash";
+const DEFAULT_OPPORTUNITIES_MODEL = "google/gemini-3.5-flash";
 
 function pickStructuredResearchProvider(): { provider: Provider; model?: string } | undefined {
   for (const id of ["openrouter", "openai", "anthropic"]) {

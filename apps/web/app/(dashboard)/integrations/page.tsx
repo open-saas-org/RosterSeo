@@ -6,6 +6,7 @@ import { BLOG_PLATFORMS } from "@rosterseo/publishing";
 import { SOCIAL_PLATFORMS } from "@rosterseo/social";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { GoogleAccountBanner } from "@/components/integrations/google-account-banner";
 import { IntegrationConnectionCard } from "@/components/integrations/integration-connection-card";
 import { PropertyPicker } from "@/components/integrations/property-picker";
 import { PageSpeedIntegrationCard } from "@/components/integrations/pagespeed-integration-card";
@@ -21,8 +22,19 @@ function SectionHeading({ children, className }: { children: React.ReactNode; cl
   return <h3 className={`text-xs font-semibold tracking-wide uppercase ${className ?? "text-muted-foreground"}`}>{children}</h3>;
 }
 
-export default async function IntegrationsPage() {
-  const { session, project } = await getCurrentProject();
+const OAUTH_ERROR_MESSAGE: Record<string, string> = {
+  access_denied: "Google consent was canceled before connecting.",
+  no_scopes_granted: "No Google Search Console, Analytics, Business Profile, or Merchant permissions were granted.",
+  token_exchange_failed: "Could not exchange the Google authorization code for tokens. Please try again.",
+  not_configured: "Google OAuth is not configured in environment variables.",
+};
+
+export default async function IntegrationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ connected?: string; error?: string }>;
+}) {
+  const [{ connected, error }, { session, project }] = await Promise.all([searchParams, getCurrentProject()]);
   const configured = isGoogleOAuthConfigured();
 
   const [connections, blogConns, socialConns] = await withUserContext(session.user.id, (tx) =>
@@ -49,6 +61,26 @@ export default async function IntegrationsPage() {
     <div className="flex flex-col gap-4">
       <PageHeader title="Integrations" description="Every connection across the app, in one place." />
 
+      {connected ? (
+        <Alert>
+          <AlertTitle>
+            {connected === "google" ? "Google account connected" : `Connected ${connected.toUpperCase()}`}
+          </AlertTitle>
+          <AlertDescription>
+            {connected === "google"
+              ? "Your Google account is now linked across Search Console, Analytics 4, Business Profile, and Merchant Center. Pick your project properties below."
+              : "Connection saved. Pick a property for this project below if applicable."}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {error ? (
+        <Alert variant="destructive">
+          <AlertTitle>Google connection failed</AlertTitle>
+          <AlertDescription>{OAUTH_ERROR_MESSAGE[error] ?? `OAuth error: ${error}`}</AlertDescription>
+        </Alert>
+      ) : null}
+
       {!configured ? (
         <Alert variant="destructive">
           <AlertTitle>Google OAuth is not configured</AlertTitle>
@@ -62,6 +94,16 @@ export default async function IntegrationsPage() {
 
       <div className="flex flex-col gap-3">
         <SectionHeading className="text-seo">Analytics</SectionHeading>
+        <GoogleAccountBanner
+          projectId={projectId}
+          configured={configured}
+          services={[
+            { service: "gsc", label: "Search Console", status: gsc.status },
+            { service: "ga4", label: "Analytics 4", status: ga4.status },
+            { service: "gbp", label: "Business Profile", status: gbp.status },
+            { service: "merchant", label: "Merchant Center", status: merchant.status },
+          ]}
+        />
         <div className="grid gap-4 md:grid-cols-3">
         <IntegrationConnectionCard
           service="gsc"
@@ -71,6 +113,7 @@ export default async function IntegrationsPage() {
           description="Impressions, clicks, CTR, and average position."
           icon={<Image src="/search-console.svg" alt="Search Console" width={18} height={18} className="object-contain" />}
           status={gsc.status}
+          propertyId={gsc.propertyId}
           connectedAt={gsc.connectedAt}
         >
           {gsc.status === "connected" && !gsc.propertyId ? (
@@ -85,6 +128,7 @@ export default async function IntegrationsPage() {
           description="Sessions and conversions for tracked pages."
           icon={<Image src="/google-analytics.svg" alt="Analytics" width={18} height={18} className="object-contain" />}
           status={ga4.status}
+          propertyId={ga4.propertyId}
           connectedAt={ga4.connectedAt}
         >
           {ga4.status === "connected" && !ga4.propertyId ? (
@@ -112,6 +156,7 @@ export default async function IntegrationsPage() {
           description="Real shopping-ads performance stats: clicks, impressions, CTR, conversions."
           icon={<Image src="/google-merchant.svg" alt="Merchant Center" width={18} height={18} className="object-contain" />}
           status={merchant.status}
+          propertyId={merchant.propertyId}
           connectedAt={merchant.connectedAt}
         >
           {merchant.status === "connected" && !merchant.propertyId ? (

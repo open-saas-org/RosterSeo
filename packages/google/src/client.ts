@@ -1,15 +1,15 @@
 import { google } from "googleapis";
-import type { GoogleService, GoogleTokens } from "./types";
+import type { GoogleConnectTarget, GoogleService, GoogleSuiteService, GoogleTokens } from "./types";
 
-// GSC + GA4 + GBP all authenticate through a single Google Cloud OAuth
-// client - the scope requested at consent time is what separates them, not
-// a different client. See PRD Section 5.6: webmasters.readonly and
-// analytics.readonly are "sensitive" (not "restricted") scopes, so
-// verification is Google's free review process, not a paid CASA audit.
-// business.manage is also just a sensitive scope for the OAuth CONSENT
-// itself - the separate manual approval process gating the actual Business
-// Profile REST APIs (see business-profile.ts) is unrelated to this and
-// isn't a scope-verification thing at all.
+// GSC + GA4 + GBP + Merchant Center all authenticate through a single
+// Google Cloud OAuth client - the scope requested at consent time is what
+// separates them, not a different client. See PRD Section 5.6:
+// webmasters.readonly and analytics.readonly are "sensitive" (not
+// "restricted") scopes, so verification is Google's free review process,
+// not a paid CASA audit. business.manage is also just a sensitive scope
+// for the OAuth CONSENT itself - the separate manual approval process
+// gating the actual Business Profile REST APIs (see business-profile.ts)
+// is unrelated to this and isn't a scope-verification thing at all.
 // Space-separated when a service needs more than one real scope (gmail:
 // send-only + the email address needed to label the connection) - see
 // getGoogleAuthUrl's `.split(" ")` below.
@@ -25,6 +25,10 @@ const SCOPES: Record<GoogleService, string> = {
   // in again.
   gmail: "https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email",
 };
+
+export const GOOGLE_SUITE_SERVICES: readonly GoogleSuiteService[] = ["gsc", "ga4", "gbp", "merchant"] as const;
+
+export const GOOGLE_SUITE_SCOPES: string[] = GOOGLE_SUITE_SERVICES.map((s) => SCOPES[s]);
 
 // Mirrors packages/dataforseo/src/client.ts's isDataForSeoConfigured() -
 // same idea, applied to Google OAuth. Callers (routes, UI) should check
@@ -66,18 +70,23 @@ function createOAuthClient() {
 // survive the redirect to Google and back.
 export interface GoogleOAuthState {
   projectId: string;
-  service: GoogleService;
+  service: GoogleConnectTarget;
 }
 
 export function encodeState(state: GoogleOAuthState): string {
   return Buffer.from(JSON.stringify(state)).toString("base64url");
 }
 
-const VALID_SERVICES: GoogleService[] = ["gsc", "ga4", "gbp", "merchant", "gmail"];
+const VALID_CONNECT_TARGETS: GoogleConnectTarget[] = ["all", "gsc", "ga4", "gbp", "merchant", "gmail"];
 
 export function decodeState(raw: string): GoogleOAuthState {
   const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
-  if (typeof parsed !== "object" || parsed === null || typeof parsed.projectId !== "string" || !VALID_SERVICES.includes(parsed.service)) {
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    typeof parsed.projectId !== "string" ||
+    !VALID_CONNECT_TARGETS.includes(parsed.service)
+  ) {
     throw new Error("Invalid OAuth state payload");
   }
   return { projectId: parsed.projectId, service: parsed.service };
@@ -87,12 +96,17 @@ export function decodeState(raw: string): GoogleOAuthState {
 // prompt: "consent" are both required to reliably get a refresh_token back
 // - without them Google only returns one on the very first ever consent for
 // that user+client, which is useless for a "reconnect after revoke" flow.
-export function getGoogleAuthUrl(projectId: string, service: GoogleService): string {
+// Any SEO/analytics service ("all", "gsc", "ga4", "gbp", "merchant")
+// requests the full suite of scopes in one consent so the user connects
+// Google once; "gmail" stays isolated for Backlink Outreach send-as-you.
+export function getGoogleAuthUrl(projectId: string, service: GoogleConnectTarget): string {
   const client = createOAuthClient();
+  const scope = service === "gmail" ? SCOPES.gmail.split(" ") : GOOGLE_SUITE_SCOPES;
   return client.generateAuthUrl({
     access_type: "offline",
     prompt: "consent",
-    scope: SCOPES[service].split(" "),
+    include_granted_scopes: service !== "gmail",
+    scope,
     state: encodeState({ projectId, service }),
   });
 }
@@ -111,11 +125,28 @@ export async function exchangeCodeForTokens(code: string): Promise<GoogleTokens>
     );
   }
 
+  const grantedScopes =
+    typeof tokens.scope === "string" && tokens.scope.trim().length > 0
+      ? tokens.scope.trim().split(/\s+/)
+      : undefined;
+
   return {
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
     expiresAt: tokens.expiry_date ? new Date(tokens.expiry_date) : new Date(Date.now() + 3600 * 1000),
+    grantedScopes,
   };
+}
+
+/** Resolves which suite services should be saved from Google's granted OAuth scopes. */
+export function resolveGrantedSuiteServices(
+  grantedScopes: string[] | undefined,
+  requested: GoogleSuiteService | "all",
+): GoogleSuiteService[] {
+  if (grantedScopes !== undefined) {
+    return GOOGLE_SUITE_SERVICES.filter((svc) => grantedScopes.includes(SCOPES[svc]));
+  }
+  return requested === "all" ? [...GOOGLE_SUITE_SERVICES] : [requested];
 }
 
 // Thrown only when Google's refresh actually confirms the grant is dead

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { emailConnections, encryptSecret, googleConnections, withUserContext } from "@rosterseo/db";
-import { decodeState, exchangeCodeForTokens, getGmailAddress, isGoogleOAuthConfigured } from "@rosterseo/google";
+import { decodeState, exchangeCodeForTokens, getGmailAddress, isGoogleOAuthConfigured, resolveGrantedSuiteServices } from "@rosterseo/google";
 import { auth } from "@/lib/auth";
 import { requireProjectAccess } from "@/lib/api-utils";
 
@@ -61,6 +61,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL(`${returnTo}?error=not_configured`, req.url));
   }
 
+  let connectedParam: string = state.service;
+
   try {
     const tokens = await exchangeCodeForTokens(code);
 
@@ -97,46 +99,57 @@ export async function GET(req: NextRequest) {
       });
     } else {
       // One connection per (organization, service) - the OAuth grant belongs
-      // to the Google account, shared by every project under this org. The
-      // access check above still runs against the specific project the user
-      // clicked "Connect" from (requireProjectAccess), but storage keys off
-      // project.organizationId, not project.id. Which property THIS project
-      // uses is a separate, per-project choice (projects.gscPropertyId /
-      // ga4PropertyId), picked later via PropertyPicker - not set here.
-      const service = state.service;
-      await withUserContext(session.user.id, async (tx) => {
-        const [existing] = await tx
-          .select()
-          .from(googleConnections)
-          .where(and(eq(googleConnections.organizationId, project.organizationId), eq(googleConnections.service, service)))
-          .limit(1);
+      // to the Google account, shared by every project under this org.
+      // Because connect requests all 4 suite scopes together, a single
+      // sign-in populates every granted service row at once so the user
+      // never has to repeat Google OAuth for GSC, GA4, GBP, and Merchant.
+      const servicesToSave = resolveGrantedSuiteServices(tokens.grantedScopes, state.service);
+      if (servicesToSave.length === 0) {
+        return NextResponse.redirect(new URL(`${returnTo}?error=no_scopes_granted`, req.url));
+      }
 
-        if (existing) {
-          await tx
-            .update(googleConnections)
-            .set({
-              accessToken: encryptSecret(tokens.accessToken),
-              refreshToken: encryptSecret(tokens.refreshToken),
+      const encryptedAccess = encryptSecret(tokens.accessToken);
+      const encryptedRefresh = encryptSecret(tokens.refreshToken);
+      const now = new Date();
+
+      await withUserContext(session.user.id, async (tx) => {
+        for (const service of servicesToSave) {
+          const [existing] = await tx
+            .select()
+            .from(googleConnections)
+            .where(and(eq(googleConnections.organizationId, project.organizationId), eq(googleConnections.service, service)))
+            .limit(1);
+
+          if (existing) {
+            await tx
+              .update(googleConnections)
+              .set({
+                accessToken: encryptedAccess,
+                refreshToken: encryptedRefresh,
+                expiresAt: tokens.expiresAt,
+                needsReconnect: false,
+                connectedAt: now,
+              })
+              .where(eq(googleConnections.id, existing.id));
+          } else {
+            await tx.insert(googleConnections).values({
+              organizationId: project.organizationId,
+              service,
+              accessToken: encryptedAccess,
+              refreshToken: encryptedRefresh,
               expiresAt: tokens.expiresAt,
-              needsReconnect: false,
-              connectedAt: new Date(),
-            })
-            .where(eq(googleConnections.id, existing.id));
-        } else {
-          await tx.insert(googleConnections).values({
-            organizationId: project.organizationId,
-            service,
-            accessToken: encryptSecret(tokens.accessToken),
-            refreshToken: encryptSecret(tokens.refreshToken),
-            expiresAt: tokens.expiresAt,
-          });
+              connectedAt: now,
+            });
+          }
         }
       });
+
+      connectedParam = servicesToSave.length > 1 ? "google" : servicesToSave[0]!;
     }
   } catch (err) {
     console.error("Google OAuth token exchange failed", err);
     return NextResponse.redirect(new URL(`${returnTo}?error=token_exchange_failed`, req.url));
   }
 
-  return NextResponse.redirect(new URL(`${returnTo}?connected=${state.service}`, req.url));
+  return NextResponse.redirect(new URL(`${returnTo}?connected=${connectedParam}`, req.url));
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Loader2, Unplug } from "lucide-react";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +28,7 @@ export function IntegrationConnectionCard({
   description,
   icon,
   status,
+  propertyId,
   connectedAt,
   configured,
   children,
@@ -41,15 +43,18 @@ export function IntegrationConnectionCard({
   // its parent page is a Server Component.
   icon: ReactNode;
   status: GoogleConnectionStatus;
+  propertyId?: string | null;
   connectedAt: string | null;
   /** Whether GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET are set - see isGoogleOAuthConfigured() in @rosterseo/google. */
   configured: boolean;
   /** PropertyPicker, rendered when connected but this project hasn't picked a property yet - the connection itself has no property, that's a per-project choice. */
   children?: ReactNode;
 }) {
+  const router = useRouter();
   const [isDisconnecting, startDisconnect] = useTransition();
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
-  const [localStatus, setLocalStatus] = useState(status);
+  const [disconnectedOverride, setDisconnectedOverride] = useState(false);
+  const localStatus: GoogleConnectionStatus = disconnectedOverride ? "not_connected" : status;
 
   const connectHref = `/api/integrations/google/connect?projectId=${encodeURIComponent(projectId)}&service=${service}`;
 
@@ -67,7 +72,8 @@ export function IntegrationConnectionCard({
           const body = await res.json().catch(() => null);
           throw new Error(body?.error ?? `Disconnect failed (${res.status})`);
         }
-        setLocalStatus("not_connected");
+        setDisconnectedOverride(true);
+        router.refresh();
       } catch (err) {
         setDisconnectError(err instanceof Error ? err.message : "Disconnect failed");
       }
@@ -115,6 +121,11 @@ export function IntegrationConnectionCard({
               <CheckCircle2 className="size-3.5 text-success" />
               <span>Connected as of {formatConnectedAt(connectedAt)}</span>
             </div>
+            {propertyId ? (
+              <p className="truncate text-xs text-muted-foreground">
+                Property: <span className="font-mono text-foreground">{propertyId}</span>
+              </p>
+            ) : null}
             {children}
           </div>
         ) : (

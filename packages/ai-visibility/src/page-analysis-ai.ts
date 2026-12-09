@@ -97,7 +97,7 @@ ${TASK}`;
 // elsewhere in this package (visibility-opportunity.ts) - gpt-5-mini under
 // plain json_object mode was observed dropping the nested object shape for
 // list items (returning bare strings instead of {title, why, priority}).
-const DEFAULT_MODEL = "google/gemini-2.5-flash";
+const DEFAULT_MODEL = "google/gemini-3.5-flash";
 const MAX_ATTEMPTS = 3;
 
 export type PageAnalysisAiOutcome =
