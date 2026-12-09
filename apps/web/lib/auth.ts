@@ -1,8 +1,35 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { sendSmtpMail } from "@rosterseo/email";
 import { db, schema, organizations, organizationMembers, withUserContext } from "@rosterseo/db";
 import { getPostHogServerClient } from "@/lib/posthog-server";
 import { isSelfHosted } from "@/lib/self-hosted";
+
+// System transactional email (password reset, email verification) - separate
+// from packages/email's per-user outreach SMTP (that's each user's own
+// connected mailbox; this is the app's own "from" address). Reads
+// SYSTEM_SMTP_* instead of failing hard when unset, so local/dev and
+// self-hosted installs that haven't configured it yet just get the link
+// logged instead of a crash on signup/login.
+async function sendSystemEmail(params: { to: string; subject: string; text: string }): Promise<void> {
+  const host = process.env.SYSTEM_SMTP_HOST;
+  const port = process.env.SYSTEM_SMTP_PORT;
+  const username = process.env.SYSTEM_SMTP_USER;
+  const password = process.env.SYSTEM_SMTP_PASS;
+  const fromEmail = process.env.SYSTEM_SMTP_FROM_EMAIL;
+
+  if (!host || !port || !username || !password || !fromEmail) {
+    console.warn(
+      `[auth email] SYSTEM_SMTP_* is not configured - "${params.subject}" to ${params.to} was not sent:\n${params.text}`,
+    );
+    return;
+  }
+
+  await sendSmtpMail(
+    { host, port: Number(port), username, password, fromEmail, fromName: process.env.SYSTEM_SMTP_FROM_NAME },
+    { to: params.to, subject: params.subject, body: params.text },
+  );
+}
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -11,6 +38,23 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
+    sendResetPassword: async ({ user, url }) => {
+      await sendSystemEmail({
+        to: user.email,
+        subject: "Reset your RosterSEO password",
+        text: `Click the link below to reset your password:\n\n${url}\n\nIf you didn't request this, you can safely ignore this email.`,
+      });
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: true,
+    sendVerificationEmail: async ({ user, url }) => {
+      await sendSystemEmail({
+        to: user.email,
+        subject: "Verify your RosterSEO email",
+        text: `Click the link below to verify your email address:\n\n${url}`,
+      });
+    },
   },
   rateLimit: {
     window: 10,

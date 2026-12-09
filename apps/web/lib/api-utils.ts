@@ -5,6 +5,25 @@ import { auth } from "@/lib/auth";
 
 export type AuthedSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
 
+// Fixed-window per-user rate limit, applied in withAuth below so it covers
+// the whole tenant-data API surface in one place rather than per-route.
+// In-memory/per-process - fine for a single Railway instance (this app's
+// deployment model), and still a real improvement over no limit at all;
+// it just wouldn't add up correctly if this process is ever scaled out to
+// multiple instances behind a load balancer.
+const RATE_LIMIT_WINDOW_MS = Number(process.env.API_RATE_LIMIT_WINDOW_SECONDS || 60) * 1000;
+const RATE_LIMIT_MAX = Number(process.env.API_RATE_LIMIT_MAX || 120);
+const requestLog = new Map<string, number[]>();
+
+function isRateLimited(userId: string): boolean {
+  const now = Date.now();
+  const windowStart = now - RATE_LIMIT_WINDOW_MS;
+  const timestamps = (requestLog.get(userId) ?? []).filter((t) => t > windowStart);
+  timestamps.push(now);
+  requestLog.set(userId, timestamps);
+  return timestamps.length > RATE_LIMIT_MAX;
+}
+
 // Every Route Handler that touches tenant data should go through this rather
 // than calling auth.api.getSession itself, so "no session -> 401" can't be
 // forgotten on a new route. Postgres RLS (packages/db/drizzle) is the
@@ -16,6 +35,12 @@ export function withAuth<Params extends Record<string, string>>(
     const session = await auth.api.getSession({ headers: req.headers });
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (isRateLimited(session.user.id)) {
+      return NextResponse.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "Retry-After": String(RATE_LIMIT_WINDOW_MS / 1000) } },
+      );
     }
     return handler(req, ctx, session);
   };

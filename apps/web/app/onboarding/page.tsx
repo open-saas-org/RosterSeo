@@ -78,50 +78,29 @@ function OnboardingPageInner() {
     setError(null);
     setIsSubmitting(true);
 
-    const res = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, domain, targetLocation: targetLocation || undefined }),
-    });
-
-    if (!res.ok) {
-      const body = await res.json().catch(() => null);
-      setError(body?.error?.formErrors?.[0] ?? body?.error ?? "Could not create your project.");
-      setIsSubmitting(false);
-      return;
-    }
-
-    const { project } = await res.json();
-    setProjectId(project.id);
-
-    // Real, web-search-enabled brand research (Phase F) - a project with no
-    // structured-research-capable provider configured (OpenRouter, OpenAI,
-    // or Anthropic) just returns { research: null } here, and we skip
-    // straight to the dashboard rather than show a broken/empty review step.
-    // This is the one moment the product does something genuinely
-    // impressive (live AI web research on the brand), so the button gets
-    // its own interstitial copy instead of staying a plain spinner.
-    setIsResearching(true);
     try {
-      const researchRes = await fetch(`/api/projects/${project.id}/ai-visibility/onboarding-research`, { method: "POST" });
-      const researchBody = await researchRes.json().catch(() => ({ research: null }));
-      if (researchRes.ok && researchBody.research) {
-        const r: OnboardingResearch = researchBody.research;
-        setResearch(r);
-        setAcceptedCompetitors(new Set(r.competitors.map((_, i) => i)));
-        setAcceptedPrompts(new Set(r.suggestedPrompts.map((_, i) => i)));
-        setStep("review");
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, domain, targetLocation: targetLocation || undefined }),
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setError(body?.error?.formErrors?.[0] ?? body?.error ?? "Could not create your project.");
         setIsSubmitting(false);
-        setIsResearching(false);
         return;
       }
-    } catch {
-      // Research is a best-effort enhancement - any failure here just
-      // falls through to the plain redirect below.
-    }
 
-    router.push("/");
-    router.refresh();
+      const { project } = await res.json();
+      setProjectId(project.id);
+
+      router.push("/");
+      router.refresh();
+    } catch {
+      setError("Network error while creating your project. Please try again.");
+      setIsSubmitting(false);
+    }
   }
 
   function toggle(set: Set<number>, setSet: (s: Set<number>) => void, index: number) {

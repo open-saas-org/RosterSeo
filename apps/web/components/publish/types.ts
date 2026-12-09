@@ -7,6 +7,8 @@ export type BlogPlatformDefView = {
   siteIdentifierLabel: string;
   gated: boolean;
   gatedNote?: string;
+  comingSoon?: boolean;
+  oneClick?: boolean;
   oauthCapable: boolean;
   helpUrl?: string;
   helpText?: string;

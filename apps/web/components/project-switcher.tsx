@@ -33,12 +33,14 @@ function readActiveProjectCookie(): string | undefined {
 export function ProjectSwitcher({
   projects,
   archivedProjects = [],
+  activeProjectId,
 }: {
   projects: SwitcherProject[];
   archivedProjects?: SwitcherProject[];
+  activeProjectId?: string;
 }) {
   const router = useRouter();
-  const [activeId, setActiveId] = useState(() => readActiveProjectCookie() ?? projects[0]?.id);
+  const [activeId, setActiveId] = useState(() => activeProjectId ?? projects[0]?.id);
   const active = projects.find((p) => p.id === activeId) ?? projects[0];
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
@@ -50,14 +52,15 @@ export function ProjectSwitcher({
   // instead of the old data just sitting there looking current.
   const [isSwitching, startTransition] = useTransition();
 
-  // A server refresh (after archive/delete) can hand this same mounted
-  // component a `projects` list that no longer contains `activeId` (e.g.
-  // the project just archived was the active one) - keep the state in sync
-  // with reality instead of leaning on the `?? projects[0]` fallback alone,
-  // so `activeId` never quietly points at a project that's gone.
   useEffect(() => {
-    if (active && active.id !== activeId) setActiveId(active.id);
-  }, [active, activeId]);
+    const cookieId = readActiveProjectCookie();
+    const targetId = activeProjectId ?? cookieId;
+    if (targetId && projects.some((p) => p.id === targetId) && targetId !== activeId) {
+      setActiveId(targetId);
+    } else if (active && active.id !== activeId) {
+      setActiveId(active.id);
+    }
+  }, [activeProjectId, active, activeId, projects]);
 
   function selectProject(id: string) {
     setActiveId(id);

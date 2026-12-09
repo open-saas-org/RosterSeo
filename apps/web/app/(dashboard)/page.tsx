@@ -4,6 +4,8 @@ import { isBingConfigured, getBingRankAndTrafficStats } from "@rosterseo/bing";
 import {
   aiVisibilityPrompts,
   aiVisibilityResults,
+  backlinksCache,
+  projectCompetitors,
   trackedKeywords,
   googleConnections,
   localBusinessProfiles,
@@ -22,12 +24,13 @@ import { MerchantPerformanceCard } from "@/components/dashboard/merchant-perform
 import { SiteAuditCard, type IssueGroup } from "@/components/dashboard/site-audit-card";
 import { AiVisibilityOverviewCard } from "@/components/dashboard/ai-visibility-overview-card";
 import { BusinessProfileCard } from "@/components/dashboard/business-profile-card";
+import { SetupChecklist, type ChecklistItem } from "@/components/dashboard/setup-checklist";
 import { getCurrentProject } from "@/lib/current-project";
 import { toConnectionStatus } from "@/lib/google-connection-status";
 import { getValidAccessToken } from "@/lib/google-token";
 import { getDateRange } from "@/lib/date-range";
 import { fetchGscExactWindow } from "@/lib/gsc-fetch";
-import { fetchBacklinksOverview } from "@/app/(dashboard)/backlinks/actions";
+import { normalizeDomain } from "@/components/competitors/domain-utils";
 import { summarizeSearchConsoleRows, type GscInsightsMetrics } from "@/components/gsc-insights/gsc-insights-metrics";
 import { summarizeGaOrganicTrend, type GaInsightsMetrics } from "@/components/ga-insights/ga-insights-metrics";
 import { summarizeBingRows, type BingInsightsMetrics } from "@/components/bing-insights/bing-insights-metrics";
@@ -165,33 +168,90 @@ export default async function OverviewPage() {
   const topIssueGroups = issueGroups.slice(0, 3);
   const remainingIssueCount = issueGroups.slice(3).reduce((sum, g) => sum + g.count, 0);
 
-  // Domain Authority/Backlinks card: reuses the Backlinks page's own
-  // fetch-or-cache logic (fetchBacklinksOverview) instead of a read-only
-  // lookup, so the dashboard populates real DataForSEO data itself on
-  // first load rather than staying at 0 until the user happens to visit
-  // the Backlinks page and search their own domain. Same 7-day cache the
-  // Backlinks page already relies on, and the same combined overview+list
-  // fetch (not just the overview) - backlinksCache is keyed one row per
-  // (project, domain) with both halves written together, so a lighter
-  // overview-only write here would leave a "fresh" cache row with an
-  // empty backlink list for the Backlinks page to serve for up to 7 days.
+  // Domain Authority/Backlinks card: read-only from backlinksCache so
+  // refreshing the dashboard or creating a new project never triggers an
+  // automatic paid DataForSEO API call. Users can fetch fresh backlink
+  // data on demand from the Backlinks page.
   let backlinkRow: { domainRating: number; totalBacklinks: number } | null = null;
   if (project.domain) {
-    try {
-      const { overview } = await fetchBacklinksOverview(project.id, project.domain);
-      backlinkRow = { domainRating: overview.domainRating, totalBacklinks: overview.totalBacklinks };
-    } catch (err) {
-      console.error("Dashboard backlinks fetch failed", err);
+    const [cached] = await withUserContext(session.user.id, (tx) =>
+      tx
+        .select({
+          domainRating: backlinksCache.domainRating,
+          totalBacklinks: backlinksCache.totalBacklinks,
+        })
+        .from(backlinksCache)
+        .where(and(eq(backlinksCache.projectId, project.id), eq(backlinksCache.domain, normalizeDomain(project.domain))))
+        .limit(1),
+    );
+    if (cached) {
+      backlinkRow = { domainRating: cached.domainRating, totalBacklinks: cached.totalBacklinks };
     }
   }
 
-  const trackedKeywordsCount = await withUserContext(session.user.id, async (tx) => {
-    const result = await tx
-      .select({ count: sql<number>`cast(count(*) as integer)` })
-      .from(trackedKeywords)
-      .where(eq(trackedKeywords.projectId, project.id));
-    return result[0]?.count ?? 0;
+  const [trackedKeywordsCount, competitorsCount] = await withUserContext(session.user.id, async (tx) => {
+    const [kwResult, compResult] = await Promise.all([
+      tx
+        .select({ count: sql<number>`cast(count(*) as integer)` })
+        .from(trackedKeywords)
+        .where(eq(trackedKeywords.projectId, project.id)),
+      tx
+        .select({ count: sql<number>`cast(count(*) as integer)` })
+        .from(projectCompetitors)
+        .where(eq(projectCompetitors.projectId, project.id)),
+    ]);
+    return [kwResult[0]?.count ?? 0, compResult[0]?.count ?? 0];
   });
+
+  const hasBrandSetup =
+    aiVisibilitySummary.promptsTracked > 0 ||
+    Boolean(project.aiVisibilityContext?.trim()) ||
+    (project.aiVisibilityAliases?.length ?? 0) > 0;
+
+  const checklistItems: ChecklistItem[] = [
+    {
+      id: "gsc",
+      title: "Connect Search Console",
+      description: "See real clicks, impressions, and queries.",
+      href: "/integrations",
+      done: gsc.status === "connected" && Boolean(gsc.propertyId),
+    },
+    {
+      id: "ga4",
+      title: "Connect Google Analytics",
+      description: "Track organic traffic and landing pages.",
+      href: "/integrations",
+      done: ga4.status === "connected" && Boolean(ga4.propertyId),
+    },
+    {
+      id: "brand",
+      title: "Configure Brand & AI Prompts",
+      description: "Set brand aliases and prompts for AI visibility.",
+      href: "/ai-visibility/settings/brand",
+      done: hasBrandSetup,
+    },
+    {
+      id: "competitors",
+      title: "Add competitors",
+      description: "Benchmark traffic, backlinks, and AI share of voice.",
+      href: "/competitors",
+      done: competitorsCount > 0,
+    },
+    {
+      id: "keywords",
+      title: "Track keywords",
+      description: "Monitor your Google rankings over time.",
+      href: "/rank-tracking",
+      done: trackedKeywordsCount > 0,
+    },
+    {
+      id: "site-audit",
+      title: "Run a Site Audit",
+      description: "Crawl your site for technical SEO issues.",
+      href: "/site-audit",
+      done: hasRunBefore,
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-4">
@@ -208,6 +268,7 @@ export default async function OverviewPage() {
           <p className="text-sm text-muted-foreground">Here&apos;s how {project.domain} is doing today.</p>
         </div>
       </div>
+      <SetupChecklist projectId={project.id} items={checklistItems} />
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label="Domain Authority"
@@ -233,23 +294,6 @@ export default async function OverviewPage() {
         />
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {/* Site Audit leads the grid - it's the most actionable card (run a
-            crawl, see what's broken), so it earns top-left over the
-            read-only performance cards. */}
-        <SiteAuditCard
-          hasRunBefore={hasRunBefore}
-          healthScore={latestAudit?.healthScore ?? null}
-          pagesCrawled={latestAudit?.pagesCrawled ?? 0}
-          completedAt={latestAudit?.completedAt ? latestAudit.completedAt.toISOString() : null}
-          topIssueGroups={topIssueGroups}
-          remainingIssueCount={remainingIssueCount}
-        />
-        <AiVisibilityOverviewCard
-          hasPrompts={aiVisibilitySummary.hasPrompts}
-          visibilityPercent={aiVisibilitySummary.visibilityPercent}
-          shareOfVoicePercent={aiVisibilitySummary.shareOfVoicePercent}
-          promptsTracked={aiVisibilitySummary.promptsTracked}
-        />
         <SearchPerformanceCard projectId={project.id} configured={configured} connection={gsc} metrics={gscMetrics} />
         <AnalyticsCard projectId={project.id} configured={configured} connection={ga4} metrics={gaMetrics} />
         <BingPerformanceCard configured={bingConfigured} siteUrl={project.bingSiteUrl} metrics={bingMetrics} />
@@ -268,6 +312,20 @@ export default async function OverviewPage() {
                 }
               : null
           }
+        />
+        <AiVisibilityOverviewCard
+          hasPrompts={aiVisibilitySummary.hasPrompts}
+          visibilityPercent={aiVisibilitySummary.visibilityPercent}
+          shareOfVoicePercent={aiVisibilitySummary.shareOfVoicePercent}
+          promptsTracked={aiVisibilitySummary.promptsTracked}
+        />
+        <SiteAuditCard
+          hasRunBefore={hasRunBefore}
+          healthScore={latestAudit?.healthScore ?? null}
+          pagesCrawled={latestAudit?.pagesCrawled ?? 0}
+          completedAt={latestAudit?.completedAt ? latestAudit.completedAt.toISOString() : null}
+          topIssueGroups={topIssueGroups}
+          remainingIssueCount={remainingIssueCount}
         />
       </div>
     </div>
