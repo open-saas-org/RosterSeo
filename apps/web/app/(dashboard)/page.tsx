@@ -15,7 +15,7 @@ import {
 } from "@rosterseo/db";
 import { calculateVisibilityScore } from "@rosterseo/ai-visibility";
 import Image from "next/image";
-import { Globe, Key, Users, Link as LinkIcon } from "lucide-react";
+import { Key, Users, Link as LinkIcon } from "lucide-react";
 import { MetricCard } from "@/components/metric-card";
 import { SearchPerformanceCard } from "@/components/dashboard/search-performance-card";
 import { AnalyticsCard } from "@/components/dashboard/analytics-card";
@@ -168,16 +168,15 @@ export default async function OverviewPage() {
   const topIssueGroups = issueGroups.slice(0, 3);
   const remainingIssueCount = issueGroups.slice(3).reduce((sum, g) => sum + g.count, 0);
 
-  // Domain Authority/Backlinks card: read-only from backlinksCache so
-  // refreshing the dashboard or creating a new project never triggers an
-  // automatic paid DataForSEO API call. Users can fetch fresh backlink
-  // data on demand from the Backlinks page.
-  let backlinkRow: { domainRating: number; totalBacklinks: number } | null = null;
+  // Backlinks count: read-only from backlinksCache so refreshing the
+  // dashboard or creating a new project never triggers an automatic paid
+  // DataForSEO API call. Users can fetch fresh backlink data on demand
+  // from the Backlinks page.
+  let totalBacklinks = 0;
   if (project.domain) {
     const [cached] = await withUserContext(session.user.id, (tx) =>
       tx
         .select({
-          domainRating: backlinksCache.domainRating,
           totalBacklinks: backlinksCache.totalBacklinks,
         })
         .from(backlinksCache)
@@ -185,7 +184,7 @@ export default async function OverviewPage() {
         .limit(1),
     );
     if (cached) {
-      backlinkRow = { domainRating: cached.domainRating, totalBacklinks: cached.totalBacklinks };
+      totalBacklinks = cached.totalBacklinks;
     }
   }
 
@@ -269,12 +268,7 @@ export default async function OverviewPage() {
         </div>
       </div>
       <SetupChecklist projectId={project.id} items={checklistItems} />
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Domain Authority"
-          value={backlinkRow?.domainRating ?? 0}
-          icon={Globe}
-        />
+      <div className="grid gap-4 md:grid-cols-3">
         <MetricCard
           label="Organic Keywords"
           value={trackedKeywordsCount}
@@ -289,7 +283,7 @@ export default async function OverviewPage() {
         />
         <MetricCard
           label="Backlinks"
-          value={backlinkRow?.totalBacklinks ?? 0}
+          value={totalBacklinks}
           icon={LinkIcon}
         />
       </div>

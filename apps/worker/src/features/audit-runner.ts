@@ -1,7 +1,7 @@
 import { siteAudits, siteAuditPages, siteAuditIssues, siteAuditLinks, withUserContext } from "@rosterseo/db";
 import { count, eq } from "drizzle-orm";
 import { fetchPageSpeedMetrics } from "@rosterseo/google/pagespeed";
-import { assertPublicHost, deriveIssues } from "@rosterseo/crawler";
+import { deriveIssues, getSitemapSeedUrls } from "@rosterseo/crawler";
 import { crawlSite } from "./crawler";
 import { insertLinkRows, type LinkRow } from "./site-audit-deep-check-runner";
 
@@ -20,74 +20,6 @@ function buildCrawlUrl(domain: string, path: string): string {
   const cleanDomain = domain.replace(/^https?:\/\//, "").replace(/\/+$/, "");
   const cleanPath = path === "/" ? "/" : `/${path.replace(/^\/+/, "")}`;
   return `https://${cleanDomain}${cleanPath}`;
-}
-
-const SITEMAP_FETCH_TIMEOUT_MS = 5000;
-const MAX_CHILD_SITEMAPS = 10;
-
-function extractLocs(xml: string): string[] {
-  return [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1].trim());
-}
-
-async function fetchXml(url: string): Promise<string | null> {
-  try {
-    // Child sitemap URLs come from <loc> tags in a real fetched sitemap -
-    // if a target site's sitemap.xml were ever attacker-controlled, a
-    // <loc> pointing at an internal address would otherwise get fetched
-    // with no check, same class of gap as the main crawl.
-    await assertPublicHost(url);
-    const res = await fetch(url, { headers: { "User-Agent": "SEOToolBot/1.0" }, signal: AbortSignal.timeout(SITEMAP_FETCH_TIMEOUT_MS) });
-    return res.ok ? await res.text() : null;
-  } catch {
-    return null;
-  }
-}
-
-// Seeds the crawl frontier from the sitemap (if any) so the crawler starts
-// with real, known-good URLs instead of relying purely on link discovery
-// from the homepage. Real link discovery (crawlSite) takes it from here -
-// this is a starting point, not the page-list ceiling it used to be.
-async function getSitemapSeedUrls(domain: string, max: number, customSitemapUrl?: string): Promise<string[]> {
-  try {
-    let sitemapUrl = customSitemapUrl || `https://${domain}/sitemap.xml`;
-    let xml = await fetchXml(sitemapUrl);
-
-    if (xml === null) {
-      const robotsTxt = await fetchXml(`https://${domain}/robots.txt`);
-      const match = robotsTxt?.match(/Sitemap:\s*(https?:\/\/[^\s]+)/i);
-      if (match?.[1]) {
-        sitemapUrl = match[1];
-        xml = await fetchXml(sitemapUrl);
-      }
-    }
-
-    if (xml === null) return [];
-
-    const locs = extractLocs(xml);
-    if (locs.length === 0) return [];
-
-    // A sitemap *index* lists other sitemap files, not pages - crawling
-    // those .xml URLs as if they were content pages produces garbage page
-    // rows and wastes PageSpeed calls on files that aren't HTML. Fetch a
-    // bounded number of the child sitemaps instead and use their <loc>
-    // entries (the real page URLs).
-    const isIndex = /<sitemapindex[\s>]/i.test(xml);
-    if (isIndex) {
-      const pageUrls: string[] = [];
-      for (const childUrl of locs.slice(0, MAX_CHILD_SITEMAPS)) {
-        if (pageUrls.length >= max) break;
-        const childXml = await fetchXml(childUrl);
-        if (childXml === null) continue;
-        pageUrls.push(...extractLocs(childXml).filter((url) => url.includes(domain) && !url.endsWith(".xml")));
-      }
-      return pageUrls.slice(0, max);
-    }
-
-    return locs.filter((url) => url.includes(domain) && !url.endsWith(".xml")).slice(0, max);
-  } catch (err) {
-    console.error(`Failed to fetch sitemap for ${domain}:`, err);
-    return [];
-  }
 }
 
 // Health score deducts per severity based on the *share of crawled pages*

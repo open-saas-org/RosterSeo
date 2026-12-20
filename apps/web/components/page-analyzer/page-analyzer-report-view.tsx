@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +20,9 @@ import { ReportExportBar } from "@/components/page-analyzer/report-export-bar";
 import { PageAnalyticsSnapshot } from "@/components/page-analyzer/page-analytics-snapshot";
 import { PageTypeBadge } from "@/components/page-analyzer/page-type-badge";
 import { ProductSnapshot } from "@/components/page-analyzer/product-snapshot";
-import type { PageAnalyzerResult } from "@/components/page-analyzer/analysis";
+import { OverviewDashboard } from "@/components/page-analyzer/overview-dashboard";
+import { AuditFlowDiagram } from "@/components/page-analyzer/audit-flow-diagram";
+import type { FindingImpact, PageAnalyzerResult } from "@/components/page-analyzer/analysis";
 
 type ReportRow = {
   id: string;
@@ -93,6 +96,7 @@ export function PageAnalyzerReportView({
       ) : (
         <ReportContent
           report={data!.report.result!}
+          reportId={reportId}
           projectId={projectId}
           gscPropertyId={gscPropertyId}
           tab={tab}
@@ -154,22 +158,31 @@ function RunningState({ url, targetKeyword, stale }: { url?: string; targetKeywo
 
 function ReportContent({
   report,
+  reportId,
   projectId,
   gscPropertyId,
   tab,
   onTabChange,
 }: {
   report: PageAnalyzerResult;
+  reportId: string;
   projectId: string;
   gscPropertyId?: string | null;
   tab: string;
   onTabChange: (tab: string) => void;
 }) {
+  const [impactFilter, setImpactFilter] = useState<"All" | FindingImpact>("All");
   const target = report.comparisonRows.find((r) => r.isTarget);
   const inTop10 = target ? target.position !== null : false;
   const activeTab = ["overview", "onpage", "competitors", "ai"].includes(tab) ? tab : "overview";
-  const highIssues = report.findings.filter((f) => f.impact === "High").length;
-  const mediumIssues = report.findings.filter((f) => f.impact === "Medium").length;
+
+  function handleSelectFlowStage(targetTab: "overview" | "onpage" | "competitors" | "ai", stageId: string) {
+    if (stageId === "plan" && targetTab === "overview") {
+      document.getElementById("fix-it-plan")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    onTabChange(targetTab);
+  }
 
   return (
     <div className="flex flex-col gap-4 print:gap-4">
@@ -220,18 +233,21 @@ function ReportContent({
           </div>
           <div className="flex flex-col gap-4 p-4">
             <TabsContent value="overview" className="flex flex-col gap-4">
+              <OverviewDashboard
+                report={report}
+                activeImpactFilter={impactFilter}
+                onSelectImpactFilter={setImpactFilter}
+              />
+              <AuditFlowDiagram report={report} onSelectStage={handleSelectFlowStage} />
               {report.pageType?.type === "product" ? (
                 <ProductSnapshot comparisonRows={report.comparisonRows} merchantMetrics={report.merchantMetrics} />
               ) : null}
               <PageAnalyticsSnapshot gsc={report.gscMetrics} ga4={report.ga4Metrics} />
-              <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                <span>
-                  <span className="font-semibold text-foreground">{report.findings.length}</span> issue{report.findings.length === 1 ? "" : "s"} found
-                </span>
-                {highIssues > 0 ? <Badge variant="destructive">{highIssues} high</Badge> : null}
-                {mediumIssues > 0 ? <Badge variant="warning">{mediumIssues} medium</Badge> : null}
-              </div>
-              <FixItList findings={report.findings} />
+              <FixItList
+                findings={report.findings}
+                impactFilter={impactFilter}
+                onImpactFilterChange={setImpactFilter}
+              />
             </TabsContent>
             <TabsContent value="onpage">
               <CrawlSummary
@@ -248,6 +264,7 @@ function ReportContent({
             <TabsContent value="ai">
               <GuidanceCard
                 projectId={projectId}
+                reportId={reportId}
                 aiSuggestions={report.aiSuggestions}
                 aiUnavailableReason={report.aiUnavailableReason}
                 legacyRankingGuidance={report.rankingGuidance}

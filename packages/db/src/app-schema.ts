@@ -107,6 +107,9 @@ export const projects = pgTable("projects", {
   // Self-generated IndexNow protocol key (lazily created on first submit) -
   // no OAuth/account needed, just a random key hosted at a known URL.
   indexnowKey: text("indexnow_key"),
+  // Optional user-configured sitemap URL used by Crawl Status (falls back to
+  // GSC-registered sitemaps, /sitemap.xml, and robots.txt discovery when null).
+  sitemapUrl: text("sitemap_url"),
   // Which provider/model Cappy (the in-app AI assistant, see cappyConversations
   // below) uses for this project - "openai" | "anthropic" | "openrouter",
   // the only 3 real tool-calling-capable providers (see
@@ -498,6 +501,67 @@ export const siteAuditLinksRelations = relations(siteAuditLinks, ({ one }) => ({
     references: [siteAudits.id],
   }),
 }));
+
+// --- Crawl Status (sitemap-driven GSC URL inspection cache) ---
+// One row per discovered sitemap URL per project. Kept warm by a
+// rate-limited background sweep (apps/worker/src/features/crawl-status-runner.ts)
+// and single-URL live re-checks, because GSC's URL Inspection API is
+// one-URL-per-call and daily quota limited.
+export const crawlStatusUrls = pgTable(
+  "crawl_status_urls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    sourceSitemap: text("source_sitemap"),
+    sitemapLastmod: timestamp("sitemap_lastmod"),
+    status: text("status").notNull().default("unchecked"), // unchecked | indexed | not_indexed | error
+    verdict: text("verdict"),
+    coverageState: text("coverage_state"),
+    indexingState: text("indexing_state"),
+    pageFetchState: text("page_fetch_state"),
+    robotsTxtState: text("robots_txt_state"),
+    crawledAs: text("crawled_as"),
+    lastCrawledAt: timestamp("last_crawled_at"),
+    googleCanonical: text("google_canonical"),
+    userCanonical: text("user_canonical"),
+    referringUrls: jsonb("referring_urls").$type<string[]>(),
+    sitemaps: jsonb("sitemaps").$type<string[]>(),
+    inspectionResultLink: text("inspection_result_link"),
+    mobileVerdict: text("mobile_verdict"),
+    mobileIssues: jsonb("mobile_issues").$type<string[]>(),
+    richResultsVerdict: text("rich_results_verdict"),
+    richResultsItems: jsonb("rich_results_items").$type<
+      Array<{ name: string; issues: Array<{ message: string; severity: string }> }>
+    >(),
+    lastError: text("last_error"),
+    lastCheckedAt: timestamp("last_checked_at"),
+    indexNowSubmittedAt: timestamp("indexnow_submitted_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [unique().on(table.projectId, table.url)],
+);
+
+// Tracks background GSC URL inspection sweep runs so the UI can show live
+// progress, stop a sweep, or surface quota-paused state clearly.
+export const crawlStatusRuns = pgTable("crawl_status_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("pending"), // pending | running | completed | quota_paused | failed | cancelled
+  sitemapUrl: text("sitemap_url"),
+  urlsTotal: integer("urls_total").notNull().default(0),
+  urlsChecked: integer("urls_checked").notNull().default(0),
+  urlsSkipped: integer("urls_skipped").notNull().default(0),
+  budgetLimit: integer("budget_limit").notNull().default(200),
+  errorMessage: text("error_message"),
+  startedAt: timestamp("started_at").notNull().defaultNow(),
+  completedAt: timestamp("completed_at"),
+});
 
 // --- AI-Search / LLM Brand Visibility (PRD 5.7) ---
 export const aiVisibilityPrompts = pgTable("ai_visibility_prompts", {

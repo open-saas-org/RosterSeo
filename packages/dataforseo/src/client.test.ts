@@ -1,5 +1,26 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { unwrapGoogleGotoUrl } from "./client";
+import { resolveLocationCode, unwrapGoogleGotoUrl } from "./client";
+
+describe("resolveLocationCode", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("resolves common countries and aliases without calling fetch", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    expect(await resolveLocationCode("India")).toBe(2356);
+    expect(await resolveLocationCode("London, UK")).toBe(2826);
+    expect(await resolveLocationCode("New York, USA")).toBe(2840);
+    expect(await resolveLocationCode("Canada")).toBe(2124);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("falls back to US without calling fetch when allowNetwork is false", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    expect(await resolveLocationCode("Atlantis", { allowNetwork: false })).toBe(2840);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
 
 describe("unwrapGoogleGotoUrl", () => {
   afterEach(() => {

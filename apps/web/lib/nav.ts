@@ -8,6 +8,7 @@ import {
   BarChart3,
   TrendingUp,
   ListChecks,
+  FileSearch,
   Bot,
   Plug,
   Boxes,
@@ -74,6 +75,7 @@ export const navPillars: NavPillar[] = [
         items: [
           { title: "Dashboard", href: "/", icon: LayoutDashboard },
           { title: "Site Audit", href: "/site-audit", icon: ListChecks, badge: "New" },
+          { title: "Crawl Status", href: "/crawl-status", icon: FileSearch, badge: "New" },
           { title: "Page Analyzer", href: "/page-analyzer", icon: Wand2, badge: "Flagship" },
           { title: "Rank Tracking", href: "/rank-tracking", icon: TrendingUp },
         ],

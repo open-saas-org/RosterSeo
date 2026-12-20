@@ -39,7 +39,11 @@ export function OpenRouterModelPicker({
   onChange: (slug: string) => void;
   disabled?: boolean;
 }) {
-  const { data, isLoading } = useSWR<{ models: OpenRouterModel[] }>("/api/ai-visibility/openrouter-models", fetcher);
+  const [hasInteracted, setHasInteracted] = useState(false);
+  const { data, isLoading } = useSWR<{ models: OpenRouterModel[] }>(
+    hasInteracted ? "/api/ai-visibility/openrouter-models" : null,
+    fetcher,
+  );
   const [isOpen, setIsOpen] = useState(false);
   const blurTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -63,10 +67,14 @@ export function OpenRouterModelPicker({
         <Input
           value={value}
           onChange={(e) => {
+            setHasInteracted(true);
             onChange(e.target.value);
             setIsOpen(true);
           }}
-          onFocus={() => setIsOpen(true)}
+          onFocus={() => {
+            setHasInteracted(true);
+            setIsOpen(true);
+          }}
           onBlur={() => {
             // Delay so a click on a dropdown row registers before the
             // dropdown unmounts (blur fires first).

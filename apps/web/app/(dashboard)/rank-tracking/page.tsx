@@ -13,7 +13,7 @@ export default async function RankTrackingPage() {
       await tx.select().from(rankTrackingSettings).where(eq(rankTrackingSettings.projectId, project.id)).limit(1)
     )[0];
     if (!settings) {
-      const locationCode = await resolveLocationCode(project.targetLocation ?? undefined);
+      const locationCode = await resolveLocationCode(project.targetLocation ?? undefined, { allowNetwork: false });
       [settings] = await tx
         .insert(rankTrackingSettings)
         .values({ projectId: project.id, locationCode, locationName: project.targetLocation ?? "United States" })

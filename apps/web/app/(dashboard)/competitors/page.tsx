@@ -27,7 +27,7 @@ export default async function CompetitorsPage() {
   // read straight from the cache (no DataForSEO call), so a competitor's
   // real numbers survive a page refresh instead of reverting to "not
   // scanned yet" every time.
-  const locationCode = await resolveLocationCode(project.targetLocation ?? undefined);
+  const locationCode = await resolveLocationCode(project.targetLocation ?? undefined, { allowNetwork: false });
   const snapshots = await getCachedSnapshots(session.user.id, project.id, locationCode);
 
   return (

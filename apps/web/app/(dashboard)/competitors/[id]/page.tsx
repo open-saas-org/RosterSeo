@@ -20,7 +20,7 @@ export default async function CompetitorDetailRoute({ params }: { params: Promis
   );
   if (!competitor) notFound();
 
-  const locationCode = await resolveLocationCode(project.targetLocation ?? undefined);
+  const locationCode = await resolveLocationCode(project.targetLocation ?? undefined, { allowNetwork: false });
   const [aiVisibilityByDomain, snapshots] = await Promise.all([
     getAiVisibilityByDomain(session.user.id, project.id),
     getCachedSnapshots(session.user.id, project.id, locationCode),

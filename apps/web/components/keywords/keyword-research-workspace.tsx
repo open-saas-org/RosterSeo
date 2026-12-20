@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Loader2, Search } from "lucide-react";
 import type { KeywordMetrics } from "@rosterseo/dataforseo";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,7 @@ export function KeywordResearchWorkspace({
 }) {
   const [seed, setSeed] = useState("");
   const [countries, setCountries] = useState<KeywordCountryOption[] | null>(null);
+  const [isLoadingCountries, setIsLoadingCountries] = useState(false);
   const [locationCode, setLocationCode] = useState(initialLocationCode);
   const [locationName, setLocationName] = useState(initialLocationName);
 
@@ -51,12 +52,19 @@ export function KeywordResearchWorkspace({
   const [isSearching, setIsSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch(`/api/projects/${projectId}/local-seo/business-profile/geo?level=country`)
-      .then((res) => res.json())
-      .then((data) => setCountries(data.options ?? []))
-      .catch(() => {});
-  }, [projectId]);
+  const loadCountries = useCallback(async () => {
+    if (countries !== null || isLoadingCountries) return;
+    setIsLoadingCountries(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/local-seo/business-profile/geo?level=country`);
+      const data = await res.json();
+      setCountries(data.options ?? []);
+    } catch {
+      // Leave countries null so the user can retry opening the picker.
+    } finally {
+      setIsLoadingCountries(false);
+    }
+  }, [projectId, countries, isLoadingCountries]);
 
   const runSearch = useCallback(
     async (seedOverride?: string, locOverride?: { code: number; name: string }) => {
@@ -148,6 +156,14 @@ export function KeywordResearchWorkspace({
           <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">Location</Label>
           <Select
             value={String(locationCode)}
+            items={
+              countries !== null && countries.length > 0
+                ? countries.map((c) => ({ value: String(c.code), label: c.name }))
+                : [{ value: String(locationCode), label: locationName }]
+            }
+            onOpenChange={(open) => {
+              if (open) void loadCountries();
+            }}
             onValueChange={(v) => {
               const match = countries?.find((c) => String(c.code) === v);
               if (match) {
@@ -157,14 +173,20 @@ export function KeywordResearchWorkspace({
             }}
           >
             <SelectTrigger className="w-full">
-              <SelectValue placeholder={countries === null ? "Loading…" : locationName} />
+              <SelectValue placeholder={isLoadingCountries ? "Loading…" : locationName} />
             </SelectTrigger>
             <SelectContent>
-              {(countries ?? []).map((c) => (
-                <SelectItem key={c.code} value={String(c.code)}>
-                  {c.name}
+              {isLoadingCountries ? (
+                <SelectItem value={String(locationCode)} disabled>
+                  Loading countries…
                 </SelectItem>
-              ))}
+              ) : (
+                (countries ?? [{ code: locationCode, isoCode: "", name: locationName }]).map((c) => (
+                  <SelectItem key={c.code} value={String(c.code)}>
+                    {c.name}
+                  </SelectItem>
+                ))
+              )}
             </SelectContent>
           </Select>
         </div>

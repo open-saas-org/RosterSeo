@@ -120,6 +120,61 @@ async function dataForSeoGet<T>(path: string): Promise<T> {
 // created with e.g. "Philippines" or "South Africa" needs a real lookup,
 // not a ~19-country guess-list that silently defaults everything else to
 // the US.
+const STATIC_COUNTRY_LOCATION_CODES: Record<string, number> = {
+  "united states": 2840,
+  "united kingdom": 2826,
+  canada: 2124,
+  australia: 2036,
+  india: 2356,
+  germany: 2276,
+  france: 2250,
+  spain: 2724,
+  italy: 2380,
+  netherlands: 2528,
+  brazil: 2076,
+  mexico: 2484,
+  japan: 2392,
+  singapore: 2702,
+  ireland: 2372,
+  "new zealand": 2554,
+  "united arab emirates": 2784,
+  "south africa": 2710,
+  philippines: 2608,
+  sweden: 2752,
+  switzerland: 2756,
+  poland: 2616,
+  belgium: 2056,
+  austria: 2040,
+  norway: 2578,
+  denmark: 2208,
+  finland: 2246,
+  portugal: 2620,
+  israel: 2376,
+  "south korea": 2410,
+  indonesia: 2360,
+  malaysia: 2458,
+  thailand: 2764,
+  vietnam: 2704,
+  "hong kong": 2344,
+  taiwan: 2158,
+  argentina: 2032,
+  chile: 2152,
+  colombia: 2170,
+  turkey: 2792,
+  "saudi arabia": 2682,
+  nigeria: 2566,
+  kenya: 2404,
+  egypt: 2818,
+  pakistan: 2586,
+  bangladesh: 2050,
+  czechia: 2203,
+  "czech republic": 2203,
+  romania: 2642,
+  greece: 2300,
+  hungary: 2348,
+  ukraine: 2804,
+};
+
 const LOCATION_ALIASES: Record<string, string> = {
   usa: "united states",
   us: "united states",
@@ -133,17 +188,46 @@ const LOCATION_ALIASES: Record<string, string> = {
 // defaulting an unset date range rather than invented business metrics.
 const DEFAULT_LOCATION_CODE = 2840; // United States
 
+function resolveStaticLocationCode(normalized: string): number | null {
+  const target = LOCATION_ALIASES[normalized] ?? normalized;
+  if (target in STATIC_COUNTRY_LOCATION_CODES) {
+    return STATIC_COUNTRY_LOCATION_CODES[target]!;
+  }
+
+  for (const [alias, canonical] of Object.entries(LOCATION_ALIASES)) {
+    const aliasPattern = new RegExp(`\\b${alias}\\b`, "i");
+    if (aliasPattern.test(normalized) && canonical in STATIC_COUNTRY_LOCATION_CODES) {
+      return STATIC_COUNTRY_LOCATION_CODES[canonical]!;
+    }
+  }
+
+  for (const [name, code] of Object.entries(STATIC_COUNTRY_LOCATION_CODES)) {
+    if (target.includes(name) || name.includes(target)) {
+      return code;
+    }
+  }
+
+  return null;
+}
+
 // Resolves a free-text location string (e.g. a project's onboarding
 // `targetLocation`, never validated against a real list at entry) to a
-// real DataForSEO location_code via the actual country list
-// (listLocationCountries, cached in-memory) instead of a small hardcoded
-// name table - exact match first, then a loose substring match for text
-// like "London, UK" or "New York, USA", falling back to the US only when
-// nothing real matches at all (including when DataForSEO isn't configured
-// or the lookup fails).
-export async function resolveLocationCode(location?: string): Promise<number> {
+// real DataForSEO location_code. Checks a static table first so common
+// countries never trigger a network call; only calls DataForSEO's country
+// list when allowNetwork !== false and the static lookup didn't match.
+export async function resolveLocationCode(
+  location?: string,
+  options?: { allowNetwork?: boolean },
+): Promise<number> {
   const normalized = location?.trim().toLowerCase();
   if (!normalized) return DEFAULT_LOCATION_CODE;
+
+  const staticMatch = resolveStaticLocationCode(normalized);
+  if (staticMatch !== null) return staticMatch;
+
+  if (options?.allowNetwork === false) {
+    return DEFAULT_LOCATION_CODE;
+  }
 
   try {
     const countries = await listLocationCountries();

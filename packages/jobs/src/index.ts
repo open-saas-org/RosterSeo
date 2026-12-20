@@ -3,6 +3,7 @@ export { defineJob } from "./define-job";
 export { pingJob } from "./example-ping";
 export { siteAuditJob } from "./site-audit-job";
 export { siteAuditDeepCheckJob } from "./site-audit-deep-check-job";
+export { crawlStatusInspectJob } from "./crawl-status-job";
 export { localGridScanJob } from "./local-grid-scan-job";
 export { localGridScanFanoutJob } from "./local-grid-scan-fanout-job";
 export { rankCheckJob } from "./rank-check-job";

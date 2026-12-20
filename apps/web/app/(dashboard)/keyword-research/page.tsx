@@ -35,7 +35,7 @@ export default async function KeywordResearchPage() {
     createdAt: h.createdAt.toISOString(),
   }));
 
-  const initialLocationCode = await resolveLocationCode(project.targetLocation ?? undefined);
+  const initialLocationCode = await resolveLocationCode(project.targetLocation ?? undefined, { allowNetwork: false });
   const initialLocationName = project.targetLocation ?? "United States";
 
   return (

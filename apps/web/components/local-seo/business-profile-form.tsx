@@ -44,6 +44,7 @@ export function BusinessProfileForm({
 }) {
   const [countries, setCountries] = useState<CountryGeoOption[] | null>(null);
   const [countriesError, setCountriesError] = useState<string | null>(null);
+  const [isLoadingCountries, setIsLoadingCountries] = useState(false);
   // Drives the Select + the state/city fetch effects below. This must be
   // the ISO code ("US"), not the country's numeric location_code - the
   // per-country locations endpoint is keyed by ISO code in its URL path,
@@ -73,22 +74,21 @@ export function BusinessProfileForm({
   const [manualLng, setManualLng] = useState("");
   const [isSavingManual, setIsSavingManual] = useState(false);
 
-  // Real countries, loaded once.
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/projects/${projectId}/local-seo/business-profile/geo?level=country`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (cancelled) return;
-        setCountries(data.options ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) setCountriesError("Couldn't load countries.");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId]);
+  // Real countries, lazy-loaded only when the user opens the Country picker.
+  async function loadCountries() {
+    if (countries !== null || isLoadingCountries) return;
+    setIsLoadingCountries(true);
+    setCountriesError(null);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/local-seo/business-profile/geo?level=country`);
+      const data = await res.json();
+      setCountries(data.options ?? []);
+    } catch {
+      setCountriesError("Couldn't load countries.");
+    } finally {
+      setIsLoadingCountries(false);
+    }
+  }
 
   // Real states for the picked country.
   useEffect(() => {
@@ -233,17 +233,26 @@ export function BusinessProfileForm({
             <Select
               value={countryIso}
               onValueChange={(v) => setCountryIso(String(v))}
+              onOpenChange={(open) => {
+                if (open) void loadCountries();
+              }}
               items={(countries ?? []).map((c) => ({ value: c.isoCode, label: c.name }))}
             >
               <SelectTrigger className="w-full">
-                <SelectValue placeholder={countries === null ? "Loading…" : "Choose a country"} />
+                <SelectValue placeholder={isLoadingCountries ? "Loading countries…" : "Choose a country"} />
               </SelectTrigger>
               <SelectContent>
-                {(countries ?? []).map((c) => (
-                  <SelectItem key={c.isoCode} value={c.isoCode}>
-                    {c.name}
+                {isLoadingCountries ? (
+                  <SelectItem value="__loading__" disabled>
+                    Loading countries…
                   </SelectItem>
-                ))}
+                ) : (
+                  (countries ?? []).map((c) => (
+                    <SelectItem key={c.isoCode} value={c.isoCode}>
+                      {c.name}
+                    </SelectItem>
+                  ))
+                )}
               </SelectContent>
             </Select>
             {countriesError ? <p className="text-xs text-destructive">{countriesError}</p> : null}

@@ -6,6 +6,7 @@ import {
   pingJob,
   siteAuditJob,
   siteAuditDeepCheckJob,
+  crawlStatusInspectJob,
   localGridScanJob,
   localGridScanFanoutJob,
   rankCheckJob,
@@ -17,6 +18,7 @@ import {
 } from "@rosterseo/jobs";
 import { runSiteAuditBackground } from "./features/audit-runner";
 import { runSiteAuditDeepCheck } from "./features/site-audit-deep-check-runner";
+import { runCrawlStatusSweep } from "./features/crawl-status-runner";
 import { runProjectGridScan, runWeeklyFanout } from "./features/grid-scan-runner";
 import { runRankCheck } from "./features/rank-check-runner";
 import { runOutreachSend } from "./features/outreach-runner";
@@ -56,6 +58,17 @@ await siteAuditDeepCheckJob.work(async (payload) => {
     console.log(`[site-audit-deep-check] Starting deep check for audit ${payload.auditId}`);
     await runSiteAuditDeepCheck(payload);
     console.log(`[site-audit-deep-check] Completed deep check for audit ${payload.auditId}`);
+  } catch (error) {
+    Sentry.captureException(error);
+    throw error;
+  }
+});
+
+await crawlStatusInspectJob.work(async (payload) => {
+  try {
+    console.log(`[crawl-status] Starting inspection sweep ${payload.runId} for project ${payload.projectId}`);
+    await runCrawlStatusSweep(payload);
+    console.log(`[crawl-status] Completed inspection sweep ${payload.runId}`);
   } catch (error) {
     Sentry.captureException(error);
     throw error;

@@ -21,6 +21,20 @@ export { fetchGscExactWindow } from "./gsc-window";
 export type { GscExactWindowResult } from "./gsc-window";
 export { listSearchConsoleSites } from "./search-console-sites";
 export type { SearchConsoleSite } from "./search-console-sites";
+export {
+  GscQuotaExceededError,
+  normalizeInspectionResult,
+  classifyInspectionError,
+  listSearchConsoleSitemaps,
+  inspectSearchConsoleUrl,
+  buildGscInspectUrl,
+} from "./url-inspection";
+export type {
+  CrawlIndexStatus,
+  SearchConsoleSitemap,
+  RichResultItemSummary,
+  UrlInspectionSummary,
+} from "./url-inspection";
 export { listGA4Properties } from "./ga4-properties";
 export type { Ga4Property } from "./ga4-properties";
 export { getGA4OrganicTrend, getGA4TopLandingPages, getGA4DeviceBreakdown, getGA4CountryBreakdown, getGA4PageMetrics } from "./ga4-performance";

@@ -10,8 +10,10 @@ import { EmptyState } from "@/components/empty-state";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { ListSkeleton } from "@/components/ui/loading-skeletons";
 import { DataTable, type DataTableColumnDef } from "@/components/data-table";
+import { Badge } from "@/components/ui/badge";
 import { AnalyzerForm, type AnalyzerFormInput } from "@/components/page-analyzer/analyzer-form";
 import { PageTypeBadge } from "@/components/page-analyzer/page-type-badge";
+import { computePageHealthScore } from "@/components/page-analyzer/page-analyzer-metrics";
 import type { PageAnalyzerResult } from "@/components/page-analyzer/analysis";
 
 type ReportHistoryRow = {
@@ -82,6 +84,34 @@ export function PageAnalyzerWorkspace({ projectId }: { projectId: string }) {
       header: "Page type",
       cell: ({ row }) =>
         row.original.result?.pageType ? <PageTypeBadge signal={row.original.result.pageType} /> : <span className="text-muted-foreground">—</span>,
+    },
+    {
+      id: "healthScore",
+      header: "Health",
+      cell: ({ row }) => {
+        if (!row.original.result) return <span className="text-muted-foreground">—</span>;
+        const health = computePageHealthScore(row.original.result);
+        return (
+          <Badge variant={health.tone} className="tabular-nums">
+            {health.score}/100
+          </Badge>
+        );
+      },
+    },
+    {
+      id: "issues",
+      header: "Issues",
+      cell: ({ row }) => {
+        if (!row.original.result) return <span className="text-muted-foreground">—</span>;
+        const total = row.original.result.findings.length;
+        const high = row.original.result.findings.filter((f) => f.impact === "High").length;
+        return (
+          <div className="flex items-center gap-1.5 text-xs tabular-nums">
+            <span className="font-medium text-foreground">{total}</span>
+            {high > 0 ? <span className="text-destructive">({high} high)</span> : null}
+          </div>
+        );
+      },
     },
     {
       accessorKey: "status",
